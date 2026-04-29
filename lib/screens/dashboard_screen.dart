@@ -61,9 +61,7 @@ class _MainScreenState extends State<MainScreen> {
         return;
       }
       setState(() => isSpotlightLoading = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Failed to load random spotlight foods.')),
-      );
+      _showSnack('Failed to load random spotlight foods.');
     }
   }
 
@@ -85,10 +83,14 @@ class _MainScreenState extends State<MainScreen> {
         return;
       }
       setState(() => isCategoriesLoading = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Failed to load categories.')),
-      );
+      _showSnack('Failed to load categories.');
     }
+  }
+
+  void _showSnack(String message) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   void _startSpotlightTimer() {
@@ -299,6 +301,145 @@ class _MainScreenState extends State<MainScreen> {
     );
   }
 
+  Widget _buildHeroBanner() {
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFFE85D04), Color(0xFFF48C06)],
+        ),
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: const Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'BiteFinder',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 30,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          SizedBox(height: 4),
+          Text(
+            'Smart food decisions in seconds',
+            style: TextStyle(color: Colors.white70),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSpotlightHeader() {
+    return Row(
+      children: [
+        const Expanded(
+          child: Text(
+            'Live Random Picks',
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+          ),
+        ),
+        TextButton.icon(
+          onPressed: _loadSpotlightMeals,
+          icon: const Icon(Icons.refresh),
+          label: const Text('Shuffle'),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSpotlightContent() {
+    if (isSpotlightLoading) {
+      return const SizedBox(
+        height: 230,
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    if (spotlightMeals.isEmpty) {
+      return const SizedBox(
+        height: 230,
+        child: Center(child: Text('No random foods available.')),
+      );
+    }
+
+    return Column(
+      children: [
+        SizedBox(
+          height: 230,
+          child: PageView.builder(
+            controller: spotlightController,
+            itemCount: spotlightMeals.length,
+            onPageChanged: (index) {
+              setState(() => spotlightIndex = index);
+            },
+            itemBuilder: (context, index) {
+              final meal = spotlightMeals[index];
+              return Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: _buildSpotlightCard(meal),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 6,
+          children: List.generate(spotlightMeals.length, (index) {
+            final isActive = spotlightIndex == index;
+            return AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              width: isActive ? 20 : 8,
+              height: 8,
+              decoration: BoxDecoration(
+                color:
+                    isActive
+                        ? const Color(0xFFE85D04)
+                        : const Color(0xFFDEBDA9),
+                borderRadius: BorderRadius.circular(999),
+              ),
+            );
+          }),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCategoriesContent(int categoryGridCount) {
+    if (isCategoriesLoading) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 32),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    if (categories.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 32),
+        child: Center(child: Text('No categories found.')),
+      );
+    }
+
+    return GridView.builder(
+      itemCount: categories.length,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: categoryGridCount,
+        crossAxisSpacing: 12,
+        mainAxisSpacing: 12,
+        childAspectRatio: 0.84,
+      ),
+      itemBuilder: (context, index) {
+        final category = categories[index];
+        return _buildCategoryCard(category);
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
@@ -324,112 +465,15 @@ class _MainScreenState extends State<MainScreen> {
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                Container(
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [Color(0xFFE85D04), Color(0xFFF48C06)],
-                    ),
-                    borderRadius: BorderRadius.circular(22),
-                  ),
-                  child: const Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'BiteFinder',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 30,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      SizedBox(height: 4),
-                      Text(
-                        'Smart food decisions in seconds',
-                        style: TextStyle(color: Colors.white70),
-                      ),
-                    ],
-                  ),
-                ),
+                _buildHeroBanner(),
                 const SizedBox(height: 20),
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Live Random Picks',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    TextButton.icon(
-                      onPressed: _loadSpotlightMeals,
-                      icon: const Icon(Icons.refresh),
-                      label: const Text('Shuffle'),
-                    ),
-                  ],
-                ),
+                _buildSpotlightHeader(),
                 Text(
                   'Cards change automatically every 5 seconds.',
                   style: TextStyle(color: Colors.grey.shade700),
                 ),
                 const SizedBox(height: 10),
-                if (isSpotlightLoading)
-                  const SizedBox(
-                    height: 230,
-                    child: Center(child: CircularProgressIndicator()),
-                  )
-                else if (spotlightMeals.isEmpty)
-                  const SizedBox(
-                    height: 230,
-                    child: Center(child: Text('No random foods available.')),
-                  )
-                else
-                  Column(
-                    children: [
-                      SizedBox(
-                        height: 230,
-                        child: PageView.builder(
-                          controller: spotlightController,
-                          itemCount: spotlightMeals.length,
-                          onPageChanged: (index) {
-                            setState(() => spotlightIndex = index);
-                          },
-                          itemBuilder: (context, index) {
-                            final meal = spotlightMeals[index];
-                            return Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                              ),
-                              child: _buildSpotlightCard(meal),
-                            );
-                          },
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 6,
-                        children: List.generate(spotlightMeals.length, (index) {
-                          final isActive = spotlightIndex == index;
-                          return AnimatedContainer(
-                            duration: const Duration(milliseconds: 180),
-                            width: isActive ? 20 : 8,
-                            height: 8,
-                            decoration: BoxDecoration(
-                              color:
-                                  isActive
-                                      ? const Color(0xFFE85D04)
-                                      : const Color(0xFFDEBDA9),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                          );
-                        }),
-                      ),
-                    ],
-                  ),
+                _buildSpotlightContent(),
                 const SizedBox(height: 20),
                 const Text(
                   'Food Categories',
@@ -441,32 +485,7 @@ class _MainScreenState extends State<MainScreen> {
                   style: TextStyle(color: Colors.grey.shade700),
                 ),
                 const SizedBox(height: 12),
-                if (isCategoriesLoading)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 32),
-                    child: Center(child: CircularProgressIndicator()),
-                  )
-                else if (categories.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 32),
-                    child: Center(child: Text('No categories found.')),
-                  )
-                else
-                  GridView.builder(
-                    itemCount: categories.length,
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: categoryGridCount,
-                      crossAxisSpacing: 12,
-                      mainAxisSpacing: 12,
-                      childAspectRatio: 0.84,
-                    ),
-                    itemBuilder: (context, index) {
-                      final category = categories[index];
-                      return _buildCategoryCard(category);
-                    },
-                  ),
+                _buildCategoriesContent(categoryGridCount),
               ],
             ),
           ),

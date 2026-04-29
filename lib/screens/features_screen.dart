@@ -1,4 +1,4 @@
-import 'dart:convert';
+ import 'dart:convert';
 
 import 'package:bitefinder/service/api_call.dart';
 import 'package:flutter/material.dart';
@@ -41,6 +41,16 @@ class _FeaturesScreenState extends State<FeaturesScreen> {
     return (meal['idMeal'] ?? meal['strMeal'] ?? '').toString();
   }
 
+  bool _isFavorite(Map<String, dynamic> meal) {
+    return favoriteIds.contains(_mealId(meal));
+  }
+
+  void _showSnack(String message) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
   Future<void> _loadFavorites() async {
     final prefs = await SharedPreferences.getInstance();
     final rawList = prefs.getStringList(_favoriteMealsStorageKey) ?? [];
@@ -77,9 +87,7 @@ class _FeaturesScreenState extends State<FeaturesScreen> {
       setState(() {
         searchResults = [];
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Type a meal name to search.')),
-      );
+      _showSnack('Type a meal name to search.');
       return;
     }
 
@@ -99,9 +107,7 @@ class _FeaturesScreenState extends State<FeaturesScreen> {
         return;
       }
       setState(() => isSearching = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Search failed. Please try again.')),
-      );
+      _showSnack('Search failed. Please try again.');
     }
   }
 
@@ -125,12 +131,8 @@ class _FeaturesScreenState extends State<FeaturesScreen> {
       return;
     }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          alreadyFavorite ? 'Removed from favorites' : 'Added to favorites',
-        ),
-      ),
+    _showSnack(
+      alreadyFavorite ? 'Removed from favorites' : 'Added to favorites',
     );
   }
 
@@ -157,7 +159,7 @@ class _FeaturesScreenState extends State<FeaturesScreen> {
   }
 
   void _showMealDetails(Map<String, dynamic> meal) {
-    final isFavorite = favoriteIds.contains(_mealId(meal));
+    final isFavorite = _isFavorite(meal);
 
     showModalBottomSheet<void>(
       context: context,
@@ -254,7 +256,7 @@ class _FeaturesScreenState extends State<FeaturesScreen> {
   }
 
   Widget _buildMealCard(Map<String, dynamic> meal) {
-    final isFavorite = favoriteIds.contains(_mealId(meal));
+    final isFavorite = _isFavorite(meal);
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -374,6 +376,107 @@ class _FeaturesScreenState extends State<FeaturesScreen> {
     );
   }
 
+  Widget _buildSearchPanel() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.05),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Column(
+          children: [
+            TextField(
+              controller: searchController,
+              onSubmitted: (_) => _searchMeals(),
+              decoration: InputDecoration(
+                hintText: 'Search meals or recipes',
+                prefixIcon: const Icon(Icons.search),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: Colors.grey.shade300),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: Colors.grey.shade300),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: Color(0xFFE85D04)),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: _searchMeals,
+                icon: const Icon(Icons.travel_explore),
+                label: const Text('Search Recipes'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFE85D04),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTabRow() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Row(
+        children: [
+          ChoiceChip(
+            selected: currentTab == _FeatureTab.search,
+            label: const Text('Search Results'),
+            onSelected: (_) {
+              setState(() => currentTab = _FeatureTab.search);
+            },
+          ),
+          const SizedBox(width: 8),
+          ChoiceChip(
+            selected: currentTab == _FeatureTab.favorites,
+            label: Text('Favorites (${favoriteMeals.length})'),
+            onSelected: (_) {
+              setState(() => currentTab = _FeatureTab.favorites);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTabContent() {
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 220),
+          child:
+              currentTab == _FeatureTab.search
+                  ? _buildSearchView()
+                  : _buildFavoritesView(),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -388,101 +491,10 @@ class _FeaturesScreenState extends State<FeaturesScreen> {
         ),
         child: Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-              child: Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.05),
-                      blurRadius: 10,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: Column(
-                  children: [
-                    TextField(
-                      controller: searchController,
-                      onSubmitted: (_) => _searchMeals(),
-                      decoration: InputDecoration(
-                        hintText: 'Search meals or recipes',
-                        prefixIcon: const Icon(Icons.search),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(color: Colors.grey.shade300),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(color: Colors.grey.shade300),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(
-                            color: Color(0xFFE85D04),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton.icon(
-                        onPressed: _searchMeals,
-                        icon: const Icon(Icons.travel_explore),
-                        label: const Text('Search Recipes'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFFE85D04),
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 13),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                children: [
-                  ChoiceChip(
-                    selected: currentTab == _FeatureTab.search,
-                    label: const Text('Search Results'),
-                    onSelected: (_) {
-                      setState(() => currentTab = _FeatureTab.search);
-                    },
-                  ),
-                  const SizedBox(width: 8),
-                  ChoiceChip(
-                    selected: currentTab == _FeatureTab.favorites,
-                    label: Text('Favorites (${favoriteMeals.length})'),
-                    onSelected: (_) {
-                      setState(() => currentTab = _FeatureTab.favorites);
-                    },
-                  ),
-                ],
-              ),
-            ),
+            _buildSearchPanel(),
+            _buildTabRow(),
             const SizedBox(height: 10),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 220),
-                  child:
-                      currentTab == _FeatureTab.search
-                          ? _buildSearchView()
-                          : _buildFavoritesView(),
-                ),
-              ),
-            ),
+            _buildTabContent(),
           ],
         ),
       ),
