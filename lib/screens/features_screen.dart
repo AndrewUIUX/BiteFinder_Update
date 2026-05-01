@@ -1,8 +1,6 @@
- import 'dart:convert';
-
 import 'package:bitefinder/service/api_call.dart';
+import 'package:bitefinder/service/favorites_service.dart';
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 enum _FeatureTab { search, favorites }
 
@@ -13,9 +11,172 @@ class FeaturesScreen extends StatefulWidget {
   State<FeaturesScreen> createState() => _FeaturesScreenState();
 }
 
-class _FeaturesScreenState extends State<FeaturesScreen> {
-  static const String _favoriteMealsStorageKey = 'favorite_meals_v1';
+// --- Small private widgets used by FeaturesScreen ---
 
+class _FeatureMealCard extends StatelessWidget {
+  final Map<String, dynamic> meal;
+  final bool isFavorite;
+  final VoidCallback onFavorite;
+  final VoidCallback onTap;
+
+  const _FeatureMealCard({
+    required this.meal,
+    required this.isFavorite,
+    required this.onFavorite,
+    required this.onTap,
+    super.key,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Image.network(
+                  (meal['strMealThumb'] ?? '').toString(),
+                  width: 88,
+                  height: 88,
+                  fit: BoxFit.cover,
+                  errorBuilder: (context, error, stackTrace) {
+                    return Container(
+                      width: 88,
+                      height: 88,
+                      color: Colors.grey.shade200,
+                      child: const Icon(Icons.broken_image),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      (meal['strMeal'] ?? 'Meal').toString(),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 16,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${(meal['strCategory'] ?? 'Unknown').toString()} • ${(meal['strArea'] ?? 'Unknown').toString()}',
+                      style: TextStyle(color: Colors.grey.shade700),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      (meal['strInstructions'] ?? '').toString(),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.grey.shade600,
+                        height: 1.35,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                onPressed: onFavorite,
+                icon: Icon(
+                  isFavorite ? Icons.favorite : Icons.favorite_border,
+                  color: Colors.redAccent,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SearchPanel extends StatelessWidget {
+  final TextEditingController controller;
+  final VoidCallback onSearch;
+  const _SearchPanel({
+    required this.controller,
+    required this.onSearch,
+    super.key,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.05),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Column(
+          children: [
+            TextField(
+              controller: controller,
+              onSubmitted: (_) => onSearch(),
+              decoration: InputDecoration(
+                hintText: 'Search meals or recipes',
+                prefixIcon: const Icon(Icons.search),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: Colors.grey.shade300),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: Colors.grey.shade300),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: Color(0xFFE85D04)),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: onSearch,
+                icon: const Icon(Icons.travel_explore),
+                label: const Text('Search Recipes'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFE85D04),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FeaturesScreenState extends State<FeaturesScreen> {
   final ApiCall apiService = ApiCall();
   final TextEditingController searchController = TextEditingController();
 
@@ -52,33 +213,12 @@ class _FeaturesScreenState extends State<FeaturesScreen> {
   }
 
   Future<void> _loadFavorites() async {
-    final prefs = await SharedPreferences.getInstance();
-    final rawList = prefs.getStringList(_favoriteMealsStorageKey) ?? [];
-    final loadedMeals = <Map<String, dynamic>>[];
-
-    for (final item in rawList) {
-      try {
-        final decoded = jsonDecode(item) as Map<String, dynamic>;
-        loadedMeals.add(Map<String, dynamic>.from(decoded));
-      } catch (_) {
-        // Ignore malformed favorite entries to keep the app resilient.
-      }
-    }
-
-    if (!mounted) {
-      return;
-    }
-
+    final loadedMeals = await FavoritesService.loadFavorites();
+    if (!mounted) return;
     setState(() {
       favoriteMeals = loadedMeals;
-      favoriteIds = loadedMeals.map(_mealId).toSet();
+      favoriteIds = FavoritesService.idsFrom(loadedMeals);
     });
-  }
-
-  Future<void> _saveFavorites() async {
-    final prefs = await SharedPreferences.getInstance();
-    final payload = favoriteMeals.map((meal) => jsonEncode(meal)).toList();
-    await prefs.setStringList(_favoriteMealsStorageKey, payload);
   }
 
   Future<void> _searchMeals() async {
@@ -115,21 +255,16 @@ class _FeaturesScreenState extends State<FeaturesScreen> {
     final mealId = _mealId(meal);
     final alreadyFavorite = favoriteIds.contains(mealId);
 
+    final updated = await FavoritesService.toggleFavorite(
+      meal,
+      apiService: apiService,
+    );
+
+    if (!mounted) return;
     setState(() {
-      if (alreadyFavorite) {
-        favoriteIds.remove(mealId);
-        favoriteMeals.removeWhere((item) => _mealId(item) == mealId);
-      } else {
-        favoriteIds.add(mealId);
-        favoriteMeals.insert(0, Map<String, dynamic>.from(meal));
-      }
+      favoriteMeals = updated;
+      favoriteIds = FavoritesService.idsFrom(updated);
     });
-
-    await _saveFavorites();
-
-    if (!mounted) {
-      return;
-    }
 
     _showSnack(
       alreadyFavorite ? 'Removed from favorites' : 'Added to favorites',
@@ -255,83 +390,6 @@ class _FeaturesScreenState extends State<FeaturesScreen> {
     );
   }
 
-  Widget _buildMealCard(Map<String, dynamic> meal) {
-    final isFavorite = _isFavorite(meal);
-
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: () => _showMealDetails(meal),
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Image.network(
-                  (meal['strMealThumb'] ?? '').toString(),
-                  width: 88,
-                  height: 88,
-                  fit: BoxFit.cover,
-                  errorBuilder: (context, error, stackTrace) {
-                    return Container(
-                      width: 88,
-                      height: 88,
-                      color: Colors.grey.shade200,
-                      child: const Icon(Icons.broken_image),
-                    );
-                  },
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      (meal['strMeal'] ?? 'Meal').toString(),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 16,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${(meal['strCategory'] ?? 'Unknown').toString()} • ${(meal['strArea'] ?? 'Unknown').toString()}',
-                      style: TextStyle(color: Colors.grey.shade700),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      (meal['strInstructions'] ?? '').toString(),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: Colors.grey.shade600,
-                        height: 1.35,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              IconButton(
-                onPressed: () => _toggleFavorite(meal),
-                icon: Icon(
-                  isFavorite ? Icons.favorite : Icons.favorite_border,
-                  color: Colors.redAccent,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _buildSearchView() {
     if (isSearching) {
       return const Center(child: CircularProgressIndicator());
@@ -352,7 +410,15 @@ class _FeaturesScreenState extends State<FeaturesScreen> {
 
     return ListView.builder(
       itemCount: searchResults.length,
-      itemBuilder: (context, index) => _buildMealCard(searchResults[index]),
+      itemBuilder: (context, index) {
+        final meal = searchResults[index];
+        return _FeatureMealCard(
+          meal: meal,
+          isFavorite: favoriteIds.contains(_mealId(meal)),
+          onFavorite: () => _toggleFavorite(meal),
+          onTap: () => _showMealDetails(meal),
+        );
+      },
     );
   }
 
@@ -372,68 +438,15 @@ class _FeaturesScreenState extends State<FeaturesScreen> {
 
     return ListView.builder(
       itemCount: favoriteMeals.length,
-      itemBuilder: (context, index) => _buildMealCard(favoriteMeals[index]),
-    );
-  }
-
-  Widget _buildSearchPanel() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.05),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Column(
-          children: [
-            TextField(
-              controller: searchController,
-              onSubmitted: (_) => _searchMeals(),
-              decoration: InputDecoration(
-                hintText: 'Search meals or recipes',
-                prefixIcon: const Icon(Icons.search),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide(color: Colors.grey.shade300),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide(color: Colors.grey.shade300),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: Color(0xFFE85D04)),
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed: _searchMeals,
-                icon: const Icon(Icons.travel_explore),
-                label: const Text('Search Recipes'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFFE85D04),
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 13),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
+      itemBuilder: (context, index) {
+        final meal = favoriteMeals[index];
+        return _FeatureMealCard(
+          meal: meal,
+          isFavorite: favoriteIds.contains(_mealId(meal)),
+          onFavorite: () => _toggleFavorite(meal),
+          onTap: () => _showMealDetails(meal),
+        );
+      },
     );
   }
 
@@ -491,7 +504,7 @@ class _FeaturesScreenState extends State<FeaturesScreen> {
         ),
         child: Column(
           children: [
-            _buildSearchPanel(),
+            _SearchPanel(controller: searchController, onSearch: _searchMeals),
             _buildTabRow(),
             const SizedBox(height: 10),
             _buildTabContent(),

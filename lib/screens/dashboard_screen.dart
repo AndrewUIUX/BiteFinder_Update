@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:bitefinder/screens/category_meals_screen.dart';
+import 'package:bitefinder/screens/favorites_screen.dart';
 import 'package:bitefinder/service/api_call.dart';
 import 'package:flutter/material.dart';
+import 'package:bitefinder/service/favorites_service.dart';
 
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
@@ -18,15 +20,56 @@ class _MainScreenState extends State<MainScreen> {
   );
 
   Timer? spotlightTimer;
+
+  String _mealId(Map<String, dynamic> meal) {
+    return (meal['idMeal'] ?? meal['strMeal'] ?? '').toString();
+  }
+
+  Future<void> _loadFavorites() async {
+    final loaded = await FavoritesService.loadFavorites();
+    if (!mounted) return;
+    setState(() {
+      favoriteMeals = loaded;
+      favoriteIds = FavoritesService.idsFrom(loaded);
+    });
+  }
+
+  Future<void> _toggleFavorite(Map<String, dynamic> meal) async {
+    final id = _mealId(meal);
+    final already = favoriteIds.contains(id);
+
+    final updated = await FavoritesService.toggleFavorite(
+      meal,
+      apiService: apiService,
+    );
+
+    if (!mounted) return;
+    setState(() {
+      favoriteMeals = updated;
+      favoriteIds = FavoritesService.idsFrom(updated);
+    });
+
+    if (already) {
+      _showSnack('Removed from favorites');
+    } else {
+      _showSnack('Added to favorites');
+    }
+  }
+
   List<Map<String, dynamic>> spotlightMeals = [];
   List<Map<String, dynamic>> categories = [];
   int spotlightIndex = 0;
   bool isSpotlightLoading = true;
   bool isCategoriesLoading = true;
 
+  // Favorites storage (full meal objects)
+  List<Map<String, dynamic>> favoriteMeals = [];
+  Set<String> favoriteIds = {};
+
   @override
   void initState() {
     super.initState();
+    _loadFavorites();
     _loadDashboardData();
   }
 
@@ -137,218 +180,35 @@ class _MainScreenState extends State<MainScreen> {
   }
 
   Widget _buildSpotlightCard(Map<String, dynamic> meal) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(18),
+    return _SpotlightCard(
+      meal: meal,
+      isFavorite: favoriteIds.contains(_mealId(meal)),
+      onFavorite: () async => await _toggleFavorite(meal),
       onTap: () {
         final categoryName = (meal['strCategory'] ?? '').toString();
-        if (categoryName.isEmpty) {
-          return;
-        }
-
+        if (categoryName.isEmpty) return;
         Navigator.of(context).push(
           MaterialPageRoute<void>(
             builder: (_) => CategoryMealsScreen(categoryName: categoryName),
           ),
         );
       },
-      child: Ink(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(18),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.08),
-              blurRadius: 12,
-              offset: const Offset(0, 5),
-            ),
-          ],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(18),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Image.network(
-                (meal['strMealThumb'] ?? '').toString(),
-                fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) {
-                  return Container(
-                    color: Colors.grey.shade200,
-                    child: const Center(child: Icon(Icons.broken_image)),
-                  );
-                },
-              ),
-              const DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.bottomCenter,
-                    end: Alignment.topCenter,
-                    colors: [Color(0xB0000000), Color(0x1A000000)],
-                  ),
-                ),
-              ),
-              Positioned(
-                left: 14,
-                right: 14,
-                bottom: 14,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      (meal['strMeal'] ?? 'Random Meal').toString(),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        'Category: ${(meal['strCategory'] ?? 'Unknown').toString()}',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 
   Widget _buildCategoryCard(Map<String, dynamic> category) {
-    final name = (category['strCategory'] ?? '').toString();
-    final thumb = (category['strCategoryThumb'] ?? '').toString();
-    final description = (category['strCategoryDescription'] ?? '').toString();
-
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      elevation: 2,
-      child: InkWell(
-        onTap: () => _openCategory(category),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  Image.network(
-                    thumb,
-                    fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) {
-                      return Container(
-                        color: Colors.grey.shade200,
-                        child: const Center(child: Icon(Icons.fastfood)),
-                      );
-                    },
-                  ),
-                  const DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.bottomCenter,
-                        end: Alignment.topCenter,
-                        colors: [Color(0x8A000000), Color(0x00000000)],
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    left: 10,
-                    right: 10,
-                    bottom: 10,
-                    child: Text(
-                      name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(10),
-              child: Text(
-                description,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: Colors.grey.shade700, height: 1.3),
-              ),
-            ),
-          ],
-        ),
-      ),
+    return _CategoryCard(
+      category: category,
+      onTap: () => _openCategory(category),
     );
   }
 
   Widget _buildHeroBanner() {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFFE85D04), Color(0xFFF48C06)],
-        ),
-        borderRadius: BorderRadius.circular(22),
-      ),
-      child: const Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'BiteFinder',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 30,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          SizedBox(height: 4),
-          Text(
-            'Smart food decisions in seconds',
-            style: TextStyle(color: Colors.white70),
-          ),
-        ],
-      ),
-    );
+    return const _HeroBanner();
   }
 
   Widget _buildSpotlightHeader() {
-    return Row(
-      children: [
-        const Expanded(
-          child: Text(
-            'Live Random Picks',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
-          ),
-        ),
-        TextButton.icon(
-          onPressed: _loadSpotlightMeals,
-          icon: const Icon(Icons.refresh),
-          label: const Text('Shuffle'),
-        ),
-      ],
-    );
+    return _SpotlightHeader(onShuffle: _loadSpotlightMeals);
   }
 
   Widget _buildSpotlightContent() {
@@ -451,6 +311,42 @@ class _MainScreenState extends State<MainScreen> {
             : 2;
 
     return Scaffold(
+      appBar: AppBar(title: const Text('BiteFinder')),
+      drawer: Drawer(
+        child: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            DrawerHeader(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [Color(0xFFE85D04), Color(0xFFF48C06)],
+                ),
+              ),
+              child: const Align(
+                alignment: Alignment.bottomLeft,
+                child: Text(
+                  'BiteFinder',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.favorite),
+              title: const Text('Favorites'),
+              onTap: () {
+                Navigator.of(context).pop();
+                Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const FavoritesScreen()),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
       body: Container(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
@@ -489,6 +385,258 @@ class _MainScreenState extends State<MainScreen> {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+// --------- Small private widgets for clarity ---------
+
+class _HeroBanner extends StatelessWidget {
+  const _HeroBanner({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFFE85D04), Color(0xFFF48C06)],
+        ),
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: const Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'BiteFinder',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 30,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          SizedBox(height: 4),
+          Text(
+            'Smart food decisions in seconds',
+            style: TextStyle(color: Colors.white70),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SpotlightHeader extends StatelessWidget {
+  final VoidCallback onShuffle;
+  const _SpotlightHeader({required this.onShuffle, super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        const Expanded(
+          child: Text(
+            'Random Meals',
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+          ),
+        ),
+        TextButton.icon(
+          onPressed: onShuffle,
+          icon: const Icon(Icons.refresh),
+          label: const Text('Shuffle'),
+        ),
+      ],
+    );
+  }
+}
+
+class _SpotlightCard extends StatelessWidget {
+  final Map<String, dynamic> meal;
+  final bool isFavorite;
+  final VoidCallback onFavorite;
+  final VoidCallback onTap;
+
+  const _SpotlightCard({
+    required this.meal,
+    required this.isFavorite,
+    required this.onFavorite,
+    required this.onTap,
+    super.key,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(18),
+      onTap: onTap,
+      child: Ink(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(18),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.08),
+              blurRadius: 12,
+              offset: const Offset(0, 5),
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(18),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Image.network(
+                (meal['strMealThumb'] ?? '').toString(),
+                fit: BoxFit.cover,
+                errorBuilder:
+                    (context, error, stackTrace) => Container(
+                      color: Colors.grey.shade200,
+                      child: const Center(child: Icon(Icons.broken_image)),
+                    ),
+              ),
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.bottomCenter,
+                    end: Alignment.topCenter,
+                    colors: [Color(0xB0000000), Color(0x1A000000)],
+                  ),
+                ),
+              ),
+              Positioned(
+                top: 8,
+                right: 8,
+                child: GestureDetector(
+                  onTap: onFavorite,
+                  child: CircleAvatar(
+                    backgroundColor: Colors.white,
+                    child: Icon(
+                      isFavorite ? Icons.favorite : Icons.favorite_border,
+                      color: isFavorite ? Colors.red : Colors.grey,
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 14,
+                right: 14,
+                bottom: 14,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      (meal['strMeal'] ?? 'Random Meal').toString(),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.2),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        'Category: ${(meal['strCategory'] ?? 'Unknown').toString()}',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CategoryCard extends StatelessWidget {
+  final Map<String, dynamic> category;
+  final VoidCallback onTap;
+  const _CategoryCard({required this.category, required this.onTap, super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final name = (category['strCategory'] ?? '').toString();
+    final thumb = (category['strCategoryThumb'] ?? '').toString();
+    final description = (category['strCategoryDescription'] ?? '').toString();
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      elevation: 2,
+      child: InkWell(
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Image.network(
+                    thumb,
+                    fit: BoxFit.cover,
+                    errorBuilder:
+                        (context, error, stackTrace) => Container(
+                          color: Colors.grey.shade200,
+                          child: const Center(child: Icon(Icons.fastfood)),
+                        ),
+                  ),
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.bottomCenter,
+                        end: Alignment.topCenter,
+                        colors: [Color(0x8A000000), Color(0x00000000)],
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: 10,
+                    right: 10,
+                    bottom: 10,
+                    child: Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(10),
+              child: Text(
+                description,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: Colors.grey.shade700, height: 1.3),
+              ),
+            ),
+          ],
         ),
       ),
     );
