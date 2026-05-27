@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bitefinder/models/meal.dart';
 import 'package:bitefinder/screens/category_meals_screen.dart';
 import 'package:bitefinder/screens/favorites_screen.dart';
 import 'package:bitefinder/service/api_call.dart';
@@ -18,15 +19,13 @@ class _MainScreenState extends State<MainScreen> {
   final PageController spotlightController = PageController(
     viewportFraction: 0.84,
   );
+  final TextEditingController categorySearchController =
+      TextEditingController();
 
   Timer? spotlightTimer;
 
-  String _mealId(Map<String, dynamic> meal) {
-    return (meal['idMeal'] ?? meal['strMeal'] ?? '').toString();
-  }
-
   Future<void> _loadFavorites() async {
-    final loaded = await FavoritesService.loadFavorites();
+    final loaded = await FavoritesService.loadFavorites(apiService: apiService);
     if (!mounted) return;
     setState(() {
       favoriteMeals = loaded;
@@ -34,9 +33,8 @@ class _MainScreenState extends State<MainScreen> {
     });
   }
 
-  Future<void> _toggleFavorite(Map<String, dynamic> meal) async {
-    final id = _mealId(meal);
-    final already = favoriteIds.contains(id);
+  Future<void> _toggleFavorite(Meal meal) async {
+    final already = favoriteIds.contains(meal.id);
 
     final updated = await FavoritesService.toggleFavorite(
       meal,
@@ -56,14 +54,15 @@ class _MainScreenState extends State<MainScreen> {
     }
   }
 
-  List<Map<String, dynamic>> spotlightMeals = [];
+  List<Meal> spotlightMeals = [];
   List<Map<String, dynamic>> categories = [];
+  List<Map<String, dynamic>> filteredCategories = [];
   int spotlightIndex = 0;
   bool isSpotlightLoading = true;
   bool isCategoriesLoading = true;
 
   // Favorites storage (full meal objects)
-  List<Map<String, dynamic>> favoriteMeals = [];
+  List<Meal> favoriteMeals = [];
   Set<String> favoriteIds = {};
 
   @override
@@ -71,12 +70,14 @@ class _MainScreenState extends State<MainScreen> {
     super.initState();
     _loadFavorites();
     _loadDashboardData();
+    categorySearchController.addListener(_applyCategoryFilter);
   }
 
   @override
   void dispose() {
     spotlightTimer?.cancel();
     spotlightController.dispose();
+    categorySearchController.dispose();
     super.dispose();
   }
 
@@ -94,7 +95,7 @@ class _MainScreenState extends State<MainScreen> {
       }
 
       setState(() {
-        spotlightMeals = meals;
+        spotlightMeals = meals.map(Meal.fromMap).toList();
         spotlightIndex = 0;
         isSpotlightLoading = false;
       });
@@ -117,8 +118,16 @@ class _MainScreenState extends State<MainScreen> {
         return;
       }
 
+      final query = categorySearchController.text.trim().toLowerCase();
       setState(() {
         categories = categoryData;
+        filteredCategories =
+            query.isEmpty
+                ? List<Map<String, dynamic>>.from(categoryData)
+                : categoryData.where((category) {
+                  final name = (category['strCategory'] ?? '').toString();
+                  return name.toLowerCase().contains(query);
+                }).toList();
         isCategoriesLoading = false;
       });
     } catch (_) {
@@ -134,6 +143,24 @@ class _MainScreenState extends State<MainScreen> {
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _applyCategoryFilter() {
+    final query = categorySearchController.text.trim().toLowerCase();
+    if (query.isEmpty) {
+      setState(() {
+        filteredCategories = List<Map<String, dynamic>>.from(categories);
+      });
+      return;
+    }
+
+    setState(() {
+      filteredCategories =
+          categories.where((category) {
+            final name = (category['strCategory'] ?? '').toString();
+            return name.toLowerCase().contains(query);
+          }).toList();
+    });
   }
 
   void _startSpotlightTimer() {
@@ -179,13 +206,13 @@ class _MainScreenState extends State<MainScreen> {
     );
   }
 
-  Widget _buildSpotlightCard(Map<String, dynamic> meal) {
+  Widget _buildSpotlightCard(Meal meal) {
     return _SpotlightCard(
       meal: meal,
-      isFavorite: favoriteIds.contains(_mealId(meal)),
+      isFavorite: favoriteIds.contains(meal.id),
       onFavorite: () async => await _toggleFavorite(meal),
       onTap: () {
-        final categoryName = (meal['strCategory'] ?? '').toString();
+        final categoryName = meal.category;
         if (categoryName.isEmpty) return;
         Navigator.of(context).push(
           MaterialPageRoute<void>(
@@ -283,8 +310,15 @@ class _MainScreenState extends State<MainScreen> {
       );
     }
 
+    if (filteredCategories.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 32),
+        child: Center(child: Text('No matching categories.')),
+      );
+    }
+
     return GridView.builder(
-      itemCount: categories.length,
+      itemCount: filteredCategories.length,
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
@@ -294,7 +328,7 @@ class _MainScreenState extends State<MainScreen> {
         childAspectRatio: 0.84,
       ),
       itemBuilder: (context, index) {
-        final category = categories[index];
+        final category = filteredCategories[index];
         return _buildCategoryCard(category);
       },
     );
@@ -381,6 +415,28 @@ class _MainScreenState extends State<MainScreen> {
                   style: TextStyle(color: Colors.grey.shade700),
                 ),
                 const SizedBox(height: 12),
+                TextField(
+                  controller: categorySearchController,
+                  decoration: InputDecoration(
+                    hintText: 'Search categories',
+                    prefixIcon: const Icon(Icons.search),
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide(color: Colors.grey.shade300),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide(color: Colors.grey.shade300),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(color: Color(0xFFE85D04)),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
                 _buildCategoriesContent(categoryGridCount),
               ],
             ),
@@ -455,7 +511,7 @@ class _SpotlightHeader extends StatelessWidget {
 }
 
 class _SpotlightCard extends StatelessWidget {
-  final Map<String, dynamic> meal;
+  final Meal meal;
   final bool isFavorite;
   final VoidCallback onFavorite;
   final VoidCallback onTap;
@@ -470,6 +526,8 @@ class _SpotlightCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final categoryLabel = meal.category.isEmpty ? 'Unknown' : meal.category;
+
     return InkWell(
       borderRadius: BorderRadius.circular(18),
       onTap: onTap,
@@ -490,7 +548,7 @@ class _SpotlightCard extends StatelessWidget {
             fit: StackFit.expand,
             children: [
               Image.network(
-                (meal['strMealThumb'] ?? '').toString(),
+                meal.thumbnail,
                 fit: BoxFit.cover,
                 errorBuilder:
                     (context, error, stackTrace) => Container(
@@ -529,7 +587,7 @@ class _SpotlightCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      (meal['strMeal'] ?? 'Random Meal').toString(),
+                      meal.name,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -549,7 +607,7 @@ class _SpotlightCard extends StatelessWidget {
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Text(
-                        'Category: ${(meal['strCategory'] ?? 'Unknown').toString()}',
+                        'Category: $categoryLabel',
                         style: const TextStyle(
                           color: Colors.white,
                           fontWeight: FontWeight.w600,

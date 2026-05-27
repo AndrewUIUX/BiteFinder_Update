@@ -2,8 +2,6 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-/// Simple API helper for TheMealDB.
-/// Keeps the same public methods but with a clearer, compact structure.
 class ApiCall {
   static const String _baseUrl = 'https://www.themealdb.com/api/json/v1/1';
 

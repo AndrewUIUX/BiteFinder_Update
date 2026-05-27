@@ -1,5 +1,8 @@
+import 'package:bitefinder/models/meal.dart';
 import 'package:bitefinder/service/api_call.dart';
 import 'package:bitefinder/service/favorites_service.dart';
+import 'package:bitefinder/widgets/meal_empty_state.dart';
+import 'package:bitefinder/widgets/meal_list_card.dart';
 import 'package:flutter/material.dart';
 
 enum _FeatureTab { search, favorites }
@@ -9,99 +12,6 @@ class FeaturesScreen extends StatefulWidget {
 
   @override
   State<FeaturesScreen> createState() => _FeaturesScreenState();
-}
-
-// --- Small private widgets used by FeaturesScreen ---
-
-class _FeatureMealCard extends StatelessWidget {
-  final Map<String, dynamic> meal;
-  final bool isFavorite;
-  final VoidCallback onFavorite;
-  final VoidCallback onTap;
-
-  const _FeatureMealCard({
-    required this.meal,
-    required this.isFavorite,
-    required this.onFavorite,
-    required this.onTap,
-    super.key,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Image.network(
-                  (meal['strMealThumb'] ?? '').toString(),
-                  width: 88,
-                  height: 88,
-                  fit: BoxFit.cover,
-                  errorBuilder: (context, error, stackTrace) {
-                    return Container(
-                      width: 88,
-                      height: 88,
-                      color: Colors.grey.shade200,
-                      child: const Icon(Icons.broken_image),
-                    );
-                  },
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      (meal['strMeal'] ?? 'Meal').toString(),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 16,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${(meal['strCategory'] ?? 'Unknown').toString()} • ${(meal['strArea'] ?? 'Unknown').toString()}',
-                      style: TextStyle(color: Colors.grey.shade700),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      (meal['strInstructions'] ?? '').toString(),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: Colors.grey.shade600,
-                        height: 1.35,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              IconButton(
-                onPressed: onFavorite,
-                icon: Icon(
-                  isFavorite ? Icons.favorite : Icons.favorite_border,
-                  color: Colors.redAccent,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 class _SearchPanel extends StatelessWidget {
@@ -182,8 +92,8 @@ class _FeaturesScreenState extends State<FeaturesScreen> {
 
   _FeatureTab currentTab = _FeatureTab.search;
   bool isSearching = false;
-  List<Map<String, dynamic>> searchResults = [];
-  List<Map<String, dynamic>> favoriteMeals = [];
+  List<Meal> searchResults = [];
+  List<Meal> favoriteMeals = [];
   Set<String> favoriteIds = {};
 
   @override
@@ -198,12 +108,8 @@ class _FeaturesScreenState extends State<FeaturesScreen> {
     super.dispose();
   }
 
-  String _mealId(Map<String, dynamic> meal) {
-    return (meal['idMeal'] ?? meal['strMeal'] ?? '').toString();
-  }
-
-  bool _isFavorite(Map<String, dynamic> meal) {
-    return favoriteIds.contains(_mealId(meal));
+  bool _isFavorite(Meal meal) {
+    return favoriteIds.contains(meal.id);
   }
 
   void _showSnack(String message) {
@@ -213,7 +119,9 @@ class _FeaturesScreenState extends State<FeaturesScreen> {
   }
 
   Future<void> _loadFavorites() async {
-    final loadedMeals = await FavoritesService.loadFavorites();
+    final loadedMeals = await FavoritesService.loadFavorites(
+      apiService: apiService,
+    );
     if (!mounted) return;
     setState(() {
       favoriteMeals = loadedMeals;
@@ -239,7 +147,7 @@ class _FeaturesScreenState extends State<FeaturesScreen> {
         return;
       }
       setState(() {
-        searchResults = results;
+        searchResults = results.map(Meal.fromMap).toList();
         isSearching = false;
       });
     } catch (_) {
@@ -251,9 +159,8 @@ class _FeaturesScreenState extends State<FeaturesScreen> {
     }
   }
 
-  Future<void> _toggleFavorite(Map<String, dynamic> meal) async {
-    final mealId = _mealId(meal);
-    final alreadyFavorite = favoriteIds.contains(mealId);
+  Future<void> _toggleFavorite(Meal meal) async {
+    final alreadyFavorite = favoriteIds.contains(meal.id);
 
     final updated = await FavoritesService.toggleFavorite(
       meal,
@@ -271,21 +178,16 @@ class _FeaturesScreenState extends State<FeaturesScreen> {
     );
   }
 
-  List<Widget> _buildIngredientChips(Map<String, dynamic> meal) {
-    final chips = <Widget>[];
-    for (var i = 1; i <= 20; i++) {
-      final ingredient = (meal['strIngredient$i'] ?? '').toString().trim();
-      if (ingredient.isEmpty) {
-        continue;
-      }
-      final measure = (meal['strMeasure$i'] ?? '').toString().trim();
-      chips.add(
-        Chip(
-          backgroundColor: const Color(0xFFFFF1E5),
-          label: Text('$measure $ingredient'.trim()),
-        ),
-      );
-    }
+  List<Widget> _buildIngredientChips(Meal meal) {
+    final chips =
+        meal.ingredients
+            .map(
+              (ingredient) => Chip(
+                backgroundColor: const Color(0xFFFFF1E5),
+                label: Text(ingredient.label),
+              ),
+            )
+            .toList();
 
     if (chips.isEmpty) {
       return const [Text('No ingredients listed.')];
@@ -293,7 +195,7 @@ class _FeaturesScreenState extends State<FeaturesScreen> {
     return chips;
   }
 
-  void _showMealDetails(Map<String, dynamic> meal) {
+  void _showMealDetails(Meal meal) {
     final isFavorite = _isFavorite(meal);
 
     showModalBottomSheet<void>(
@@ -317,7 +219,7 @@ class _FeaturesScreenState extends State<FeaturesScreen> {
                   ClipRRect(
                     borderRadius: BorderRadius.circular(16),
                     child: Image.network(
-                      (meal['strMealThumb'] ?? '').toString(),
+                      meal.thumbnail,
                       width: double.infinity,
                       height: 220,
                       fit: BoxFit.cover,
@@ -332,7 +234,7 @@ class _FeaturesScreenState extends State<FeaturesScreen> {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    (meal['strMeal'] ?? 'Meal').toString(),
+                    meal.name,
                     style: const TextStyle(
                       fontSize: 24,
                       fontWeight: FontWeight.w700,
@@ -341,11 +243,10 @@ class _FeaturesScreenState extends State<FeaturesScreen> {
                   const SizedBox(height: 8),
                   Row(
                     children: [
-                      if ((meal['strCategory'] ?? '').toString().isNotEmpty)
-                        Chip(label: Text((meal['strCategory']).toString())),
+                      if (meal.category.isNotEmpty)
+                        Chip(label: Text(meal.category)),
                       const SizedBox(width: 8),
-                      if ((meal['strArea'] ?? '').toString().isNotEmpty)
-                        Chip(label: Text((meal['strArea']).toString())),
+                      if (meal.area.isNotEmpty) Chip(label: Text(meal.area)),
                       const Spacer(),
                       IconButton(
                         onPressed: () {
@@ -376,10 +277,7 @@ class _FeaturesScreenState extends State<FeaturesScreen> {
                     style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
                   ),
                   const SizedBox(height: 8),
-                  Text(
-                    (meal['strInstructions'] ?? 'No instructions found.')
-                        .toString(),
-                  ),
+                  Text(meal.instructionsOrPlaceholder),
                   const SizedBox(height: 20),
                 ],
               ),
@@ -396,15 +294,9 @@ class _FeaturesScreenState extends State<FeaturesScreen> {
     }
 
     if (searchResults.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: const [
-            Icon(Icons.search, size: 48, color: Colors.black45),
-            SizedBox(height: 8),
-            Text('Search meals by name to see recipes.'),
-          ],
-        ),
+      return const MealEmptyState(
+        icon: Icons.search,
+        message: 'Search meals by name to see recipes.',
       );
     }
 
@@ -412,9 +304,9 @@ class _FeaturesScreenState extends State<FeaturesScreen> {
       itemCount: searchResults.length,
       itemBuilder: (context, index) {
         final meal = searchResults[index];
-        return _FeatureMealCard(
+        return MealListCard(
           meal: meal,
-          isFavorite: favoriteIds.contains(_mealId(meal)),
+          isFavorite: _isFavorite(meal),
           onFavorite: () => _toggleFavorite(meal),
           onTap: () => _showMealDetails(meal),
         );
@@ -424,15 +316,9 @@ class _FeaturesScreenState extends State<FeaturesScreen> {
 
   Widget _buildFavoritesView() {
     if (favoriteMeals.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: const [
-            Icon(Icons.favorite_border, size: 48, color: Colors.black45),
-            SizedBox(height: 8),
-            Text('No favorites yet. Save meals to see them here.'),
-          ],
-        ),
+      return const MealEmptyState(
+        icon: Icons.favorite_border,
+        message: 'No favorites yet. Save meals to see them here.',
       );
     }
 
@@ -440,9 +326,9 @@ class _FeaturesScreenState extends State<FeaturesScreen> {
       itemCount: favoriteMeals.length,
       itemBuilder: (context, index) {
         final meal = favoriteMeals[index];
-        return _FeatureMealCard(
+        return MealListCard(
           meal: meal,
-          isFavorite: favoriteIds.contains(_mealId(meal)),
+          isFavorite: _isFavorite(meal),
           onFavorite: () => _toggleFavorite(meal),
           onTap: () => _showMealDetails(meal),
         );

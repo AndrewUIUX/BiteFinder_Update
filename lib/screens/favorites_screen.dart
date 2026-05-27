@@ -1,3 +1,7 @@
+import 'package:bitefinder/models/meal.dart';
+import 'package:bitefinder/service/api_call.dart';
+import 'package:bitefinder/widgets/meal_empty_state.dart';
+import 'package:bitefinder/widgets/meal_list_card.dart';
 import 'package:flutter/material.dart';
 import 'package:bitefinder/service/favorites_service.dart';
 
@@ -9,7 +13,8 @@ class FavoritesScreen extends StatefulWidget {
 }
 
 class _FavoritesScreenState extends State<FavoritesScreen> {
-  List<Map<String, dynamic>> favoriteMeals = [];
+  final ApiCall apiService = ApiCall();
+  List<Meal> favoriteMeals = [];
   Set<String> favoriteIds = {};
 
   @override
@@ -18,12 +23,8 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     _loadFavorites();
   }
 
-  String _mealId(Map<String, dynamic> meal) {
-    return (meal['idMeal'] ?? meal['strMeal'] ?? '').toString();
-  }
-
   Future<void> _loadFavorites() async {
-    final loaded = await FavoritesService.loadFavorites();
+    final loaded = await FavoritesService.loadFavorites(apiService: apiService);
     if (!mounted) return;
     setState(() {
       favoriteMeals = loaded;
@@ -31,9 +32,8 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     });
   }
 
-  Future<void> _toggleFavorite(Map<String, dynamic> meal) async {
-    final id = _mealId(meal);
-    final already = favoriteIds.contains(id);
+  Future<void> _toggleFavorite(Meal meal) async {
+    final already = favoriteIds.contains(meal.id);
 
     final updated = await FavoritesService.toggleFavorite(meal);
 
@@ -52,7 +52,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     );
   }
 
-  void _showMealDetails(Map<String, dynamic> meal) {
+  void _showMealDetails(Meal meal) {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -74,7 +74,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                     ClipRRect(
                       borderRadius: BorderRadius.circular(12),
                       child: Image.network(
-                        (meal['strMealThumb'] ?? '').toString(),
+                        meal.thumbnail,
                         width: double.infinity,
                         height: 220,
                         fit: BoxFit.cover,
@@ -82,7 +82,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                     ),
                     const SizedBox(height: 12),
                     Text(
-                      (meal['strMeal'] ?? 'Meal').toString(),
+                      meal.name,
                       style: const TextStyle(
                         fontSize: 22,
                         fontWeight: FontWeight.w700,
@@ -91,11 +91,10 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                     const SizedBox(height: 8),
                     Row(
                       children: [
-                        if ((meal['strCategory'] ?? '').toString().isNotEmpty)
-                          Chip(label: Text((meal['strCategory']).toString())),
+                        if (meal.category.isNotEmpty)
+                          Chip(label: Text(meal.category)),
                         const SizedBox(width: 8),
-                        if ((meal['strArea'] ?? '').toString().isNotEmpty)
-                          Chip(label: Text((meal['strArea']).toString())),
+                        if (meal.area.isNotEmpty) Chip(label: Text(meal.area)),
                         const Spacer(),
                         IconButton(
                           onPressed: () {
@@ -103,7 +102,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                             Navigator.of(context).pop();
                           },
                           icon: Icon(
-                            favoriteIds.contains(_mealId(meal))
+                            favoriteIds.contains(meal.id)
                                 ? Icons.favorite
                                 : Icons.favorite_border,
                             color: Colors.redAccent,
@@ -120,10 +119,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                       ),
                     ),
                     const SizedBox(height: 8),
-                    Text(
-                      (meal['strInstructions'] ?? 'No instructions available.')
-                          .toString(),
-                    ),
+                    Text(meal.instructionsOrPlaceholder),
                     const SizedBox(height: 20),
                   ],
                 ),
@@ -139,84 +135,23 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
       appBar: AppBar(title: const Text('Favorites')),
       body:
           favoriteMeals.isEmpty
-              ? Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: const [
-                    Icon(
-                      Icons.favorite_border,
-                      size: 48,
-                      color: Colors.black45,
-                    ),
-                    SizedBox(height: 8),
-                    Text('No favorites yet.'),
-                  ],
-                ),
+              ? const MealEmptyState(
+                icon: Icons.favorite_border,
+                message: 'No favorites yet.',
               )
               : ListView.builder(
                 itemCount: favoriteMeals.length,
                 itemBuilder: (context, index) {
                   final meal = favoriteMeals[index];
-                  return _FavoriteMealCard(
+                  return MealListCard(
                     meal: meal,
-                    isFavorite: favoriteIds.contains(_mealId(meal)),
+                    isFavorite: favoriteIds.contains(meal.id),
                     onFavorite: () => _toggleFavorite(meal),
                     onTap: () => _showMealDetails(meal),
+                    showInstructions: false,
                   );
                 },
               ),
-    );
-  }
-}
-
-// --- Small private widget for favorite list items ---
-class _FavoriteMealCard extends StatelessWidget {
-  final Map<String, dynamic> meal;
-  final bool isFavorite;
-  final VoidCallback onFavorite;
-  final VoidCallback onTap;
-
-  const _FavoriteMealCard({
-    required this.meal,
-    required this.isFavorite,
-    required this.onFavorite,
-    required this.onTap,
-    super.key,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: ListTile(
-        leading: ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: Image.network(
-            (meal['strMealThumb'] ?? '').toString(),
-            width: 64,
-            height: 64,
-            fit: BoxFit.cover,
-            errorBuilder:
-                (_, __, ___) => Container(
-                  width: 64,
-                  height: 64,
-                  color: Colors.grey.shade200,
-                  child: const Icon(Icons.broken_image),
-                ),
-          ),
-        ),
-        title: Text((meal['strMeal'] ?? 'Meal').toString()),
-        subtitle: Text((meal['strCategory'] ?? '').toString()),
-        trailing: IconButton(
-          icon: Icon(
-            isFavorite ? Icons.favorite : Icons.favorite_border,
-            color: Colors.redAccent,
-          ),
-          onPressed: onFavorite,
-        ),
-        onTap: onTap,
-      ),
     );
   }
 }
